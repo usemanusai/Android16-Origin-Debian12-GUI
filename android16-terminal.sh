@@ -363,7 +363,7 @@ function set_distro_defaults() {
 # === PACKAGE NAMES PER PACKAGE MANAGER ===
 function essential_packages() {
     case "$PKG_MANAGER" in
-        apt) echo "wget curl openssh-server openssh-client tigervnc-standalone-server tigervnc-viewer vim git" ;;
+        apt) echo "wget curl openssh-server openssh-client tigervnc-standalone-server tigervnc-tools tigervnc-viewer vim git" ;;
         dnf|yum)
             echo "wget curl openssh-server openssh-clients tigervnc tigervnc-server vim git"
             ;;
