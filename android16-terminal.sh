@@ -360,7 +360,13 @@ function set_distro_defaults() {
 function essential_packages() {
     case "$PKG_MANAGER" in
         apt) echo "wget curl openssh-server openssh-client tigervnc-standalone-server tigervnc-viewer vim git" ;;
-        dnf|yum) echo "wget curl openssh-server openssh-clients tigervnc vim git" ;;
+        dnf|yum)
+            if [ "$DISTRO_ID" = "fedora" ]; then
+                echo "wget curl openssh-server openssh-clients tigervnc tigervnc-server-minimal vim git"
+            else
+                echo "wget curl openssh-server openssh-clients tigervnc tigervnc-server vim git"
+            fi
+            ;;
         pacman) echo "wget curl openssh tigervnc vim git" ;;
         zypper) echo "wget curl openssh openssh-server tigervnc vim git" ;;
         apk) echo "wget curl openssh-server openssh-client tigervnc vim git" ;;
