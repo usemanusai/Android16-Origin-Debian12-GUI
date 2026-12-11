@@ -362,7 +362,7 @@ function essential_packages() {
         apt) echo "wget curl openssh-server openssh-client tigervnc-standalone-server tigervnc-viewer vim git" ;;
         dnf|yum)
             if [ "$DISTRO_ID" = "fedora" ]; then
-                echo "wget curl openssh-server openssh-clients tigervnc tigervnc-server-minimal vim git"
+                echo "wget curl openssh-server openssh-clients tigervnc tigervnc-x11-server vim git"
             else
                 echo "wget curl openssh-server openssh-clients tigervnc tigervnc-server vim git"
             fi
@@ -525,7 +525,7 @@ EOF
         execute_with_priv systemctl enable tigervncserver@:1.service 2>/dev/null || true
         execute_with_priv systemctl start tigervncserver@:1.service 2>/dev/null || true
     else
-        warn "Auto-start of the VNC service is only wired for apt; start it manually on $DISTRO_ID"
+        warn "Auto-start of the VNC service is only wired for apt; on $DISTRO_ID run: vncserver :1"
     fi
     
     info "VNC configured - Password: $vnc_pass"
