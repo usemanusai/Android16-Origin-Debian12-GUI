@@ -32,11 +32,15 @@ This is the **Advanced Edition** featuring:
 
 Derivatives are matched through `ID` and `ID_LIKE` in `/etc/os-release`, so unlisted distros based on Debian, Ubuntu, Fedora/RHEL, Arch, openSUSE or Alpine use the matching package names and defaults.
 
-### VNC Auto-Configuration Requirements
+### VNC Setup
 
-On apt and dnf/yum systems the installer writes `/etc/tigervnc/vncserver.users` and enables the VNC service, which needs root or sudo inside the Linux guest. On a Shizuku-only setup it cannot write that file, so it prints the one root command to run and leaves the VNC step unmarked; re-running the installer retries it.
+The installer sets up VNC on display `:1` (port 5901) without manual steps:
 
-On pacman, zypper and apk systems the service is not auto-started. The installer marks the VNC step done and prints `vncserver :1` to start it manually.
+- On apt and dnf/yum systems it maps display `:1` to the install user in `/etc/tigervnc/vncserver.users` and enables the system VNC service. This needs root or sudo.
+- If the system service does not listen on port 5901, or no privilege is available (for example on Shizuku-only setups), it starts `vncserver :1` as the install user. This needs no root, is retried three times, and is restarted from `~/.profile` when the terminal opens.
+- On pacman, zypper and apk systems the user-mode server is used.
+
+Connect with a VNC client to `your-ip:1` and the password printed at the end of the install.
 
 ### Android Versions
 
