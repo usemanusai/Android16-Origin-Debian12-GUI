@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Improved
+- Distro detection uses `ID_LIKE`, so derivatives (Linux Mint, Pop!_OS, Rocky/Alma/CentOS, Manjaro, EndeavourOS, Garuda) map to their parent family
+- openSUSE Leap and Tumbleweed (`ID=opensuse-*`) now get GNOME defaults and zypper desktop patterns
+- RHEL-family installs use `@workstation-product-environment` for GNOME, since the Fedora group ID does not exist there
+- Essential package names are chosen per package manager (Debian/Ubuntu: `tigervnc-standalone-server`; Fedora/RHEL, Arch, openSUSE, Alpine: `tigervnc`)
+- `upgrade-distro.sh` dispatches on the same family mapping and covers RHEL-family and Debian/Ubuntu derivatives
+
+### Fixed
+- `tigervnc-server` is not a package on Debian, Ubuntu, Fedora, Arch, or Alpine, so the VNC server was never installed on Debian/Ubuntu
+- openSUSE fell through to the XFCE default and the `xfce4` package on zypper
+
 ## [4.0.0] - 2026-10-07 - 🚀 Advanced Edition
 
 ### Major Features Added

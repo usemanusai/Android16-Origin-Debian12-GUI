@@ -16,6 +16,8 @@ LANG_CHOICE="${LANG_CHOICE:-cn}"
 TARGET_USER="${TARGET_USER:-$(whoami)}"
 AUTO_MODE="${AUTO_MODE:-1}"
 DISTRO_ID=""
+DISTRO_LIKE=""
+DISTRO_FAMILY=""
 PKG_MANAGER=""
 DESKTOP="${DESKTOP:-}"
 GPU_ACCEL="${GPU_ACCEL:-0}"
@@ -173,8 +175,10 @@ function detect_distro() {
     if [ -f /etc/os-release ] && [ -r /etc/os-release ]; then
         source /etc/os-release 2>/dev/null || true
         DISTRO_ID="${ID:-unknown}"
+        DISTRO_LIKE="${ID_LIKE:-}"
         if [ "$DISTRO_ID" != "unknown" ]; then
             DISTRO_ID=$(echo "$DISTRO_ID" | tr '[:upper:]' '[:lower:]')
+            DISTRO_LIKE=$(echo "$DISTRO_LIKE" | tr '[:upper:]' '[:lower:]')
             find_pkg_manager
             return 0
         fi
@@ -321,19 +325,47 @@ function pkg_install() {
     esac
 }
 
+# === MAP DISTRO FAMILY (ID + ID_LIKE) ===
+function map_distro_family() {
+    case " $DISTRO_ID $DISTRO_LIKE " in
+        *" debian "*|*" ubuntu "*) DISTRO_FAMILY="debian" ;;
+        *" fedora "*|*" rhel "*|*" centos "*) DISTRO_FAMILY="fedora" ;;
+        *" arch "*) DISTRO_FAMILY="arch" ;;
+        *" suse "*|*" opensuse "*|*" sles "*) DISTRO_FAMILY="suse" ;;
+        *" alpine "*) DISTRO_FAMILY="alpine" ;;
+        *) DISTRO_FAMILY="$DISTRO_ID" ;;
+    esac
+}
+
 # === SET DISTRO DEFAULTS ===
+function default_desktop_for_distro() {
+    case "$DISTRO_ID" in
+        ubuntu|pop) echo "gnome" ;;
+        linuxmint) echo "cinnamon" ;;
+        fedora) echo "kde" ;;
+        rhel|rocky|almalinux|centos|ol|opensuse*|sles) echo "gnome" ;;
+        *) echo "xfce" ;;
+    esac
+}
+
 function set_distro_defaults() {
+    map_distro_family
     if [ -z "$DESKTOP" ]; then
-        case "$DISTRO_ID" in
-            ubuntu) DESKTOP="gnome" ;;
-            fedora) DESKTOP="kde" ;;
-            arch|manjaro) DESKTOP="xfce" ;;
-            debian) DESKTOP="xfce" ;;
-            kali) DESKTOP="xfce" ;;
-            *) DESKTOP="xfce" ;;
-        esac
+        DESKTOP=$(default_desktop_for_distro)
     fi
-    info "Desktop: $DESKTOP (for $DISTRO_ID)"
+    info "Desktop: $DESKTOP (for $DISTRO_ID, family: $DISTRO_FAMILY)"
+}
+
+# === PACKAGE NAMES PER PACKAGE MANAGER ===
+function essential_packages() {
+    case "$PKG_MANAGER" in
+        apt) echo "wget curl openssh-server openssh-client tigervnc-standalone-server tigervnc-viewer vim git" ;;
+        dnf|yum) echo "wget curl openssh-server openssh-clients tigervnc vim git" ;;
+        pacman) echo "wget curl openssh tigervnc vim git" ;;
+        zypper) echo "wget curl openssh openssh-server tigervnc vim git" ;;
+        apk) echo "wget curl openssh-server openssh-client tigervnc vim git" ;;
+        *) echo "wget curl vim git" ;;
+    esac
 }
 
 # === GET DESKTOP PACKAGE ===
@@ -354,7 +386,13 @@ function get_desktop_pkg() {
         esac
     elif [ "$mgr" = "dnf" ]; then
         case "$de" in
-            gnome) echo "@gnome-desktop-environment" ;;
+            gnome)
+                if [ "$DISTRO_ID" = "fedora" ]; then
+                    echo "@gnome-desktop-environment"
+                else
+                    echo "@workstation-product-environment"
+                fi
+                ;;
             kde|plasma) echo "@kde-desktop-environment" ;;
             xfce) echo "@xfce-desktop-environment" ;;
             mate) echo "@mate-desktop-environment" ;;
@@ -371,6 +409,13 @@ function get_desktop_pkg() {
             cinnamon) echo "cinnamon" ;;
             lxqt) echo "lxqt" ;;
             *) echo "xfce4" ;;
+        esac
+    elif [ "$mgr" = "zypper" ]; then
+        case "$de" in
+            gnome) echo "patterns-gnome-gnome" ;;
+            kde|plasma) echo "patterns-kde-kde_plasma" ;;
+            xfce) echo "patterns-xfce-xfce" ;;
+            *) echo "patterns-xfce-xfce" ;;
         esac
     else
         echo "xfce4"
@@ -392,7 +437,7 @@ function install_essentials() {
     is_step_done "essentials" && { warn "Essentials already installed"; return 0; }
     
     banner "⚙️ Installing Essential Tools"
-    pkg_install wget curl openssh-server openssh-client tigervnc-server tigervnc-viewer vim git 2>/dev/null || true
+    pkg_install $(essential_packages) 2>/dev/null || true
     info "Essential tools installed (or already available)"
     step_done "essentials"
 }
@@ -469,9 +514,13 @@ localhost=no
 alwaysShared
 EOF
     
-    # Enable VNC service
-    execute_with_priv systemctl enable tigervncserver@:1.service 2>/dev/null || true
-    execute_with_priv systemctl start tigervncserver@:1.service 2>/dev/null || true
+    # Enable VNC service (unit ships with tigervnc-standalone-server on Debian/Ubuntu)
+    if [ "$PKG_MANAGER" = "apt" ]; then
+        execute_with_priv systemctl enable tigervncserver@:1.service 2>/dev/null || true
+        execute_with_priv systemctl start tigervncserver@:1.service 2>/dev/null || true
+    else
+        warn "Auto-start of the VNC service is only wired for apt; start it manually on $DISTRO_ID"
+    fi
     
     info "VNC configured - Password: $vnc_pass"
     step_done "vnc"
