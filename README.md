@@ -34,7 +34,9 @@ Derivatives are matched through `ID` and `ID_LIKE` in `/etc/os-release`, so unli
 
 ### VNC Auto-Configuration Requirements
 
-The installer writes `/etc/tigervnc/vncserver.users` and enables the VNC service as root. Root or sudo inside the Linux guest is required for this. On a Shizuku-only setup the installer does not configure VNC; it prints the one root command to run and leaves the VNC step unmarked, so re-running the installer after that retries it.
+On apt and dnf/yum systems the installer writes `/etc/tigervnc/vncserver.users` and enables the VNC service, which needs root or sudo inside the Linux guest. On a Shizuku-only setup it cannot write that file, so it prints the one root command to run and leaves the VNC step unmarked; re-running the installer retries it.
+
+On pacman, zypper and apk systems the service is not auto-started. The installer marks the VNC step done and prints `vncserver :1` to start it manually.
 
 ### Android Versions
 
