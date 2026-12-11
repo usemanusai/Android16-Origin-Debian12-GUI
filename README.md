@@ -32,6 +32,10 @@ This is the **Advanced Edition** featuring:
 
 Derivatives are matched through `ID` and `ID_LIKE` in `/etc/os-release`, so unlisted distros based on Debian, Ubuntu, Fedora/RHEL, Arch, openSUSE or Alpine use the matching package names and defaults.
 
+### VNC Auto-Configuration Requirements
+
+The installer writes `/etc/tigervnc/vncserver.users` and enables the VNC service as root. Root or sudo inside the Linux guest is required for this. On a Shizuku-only setup the installer does not configure VNC; it prints the one root command to run and leaves the VNC step unmarked, so re-running the installer after that retries it.
+
 ### Android Versions
 
 The installer runs inside the Linux Terminal guest and detects the guest distribution, not the Android build, because the guest cannot read the Android version. Any Android build whose Linux Terminal runs a supported distribution is covered. Android 16 ships Debian 12 and Android 17 ships Debian 13 (see [update_debian13.sh](update_debian13.sh) for the in-place upgrade caveat).

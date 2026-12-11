@@ -15,7 +15,7 @@ All notable changes to this project will be documented in this file.
 - `execute_with_priv` always returned success, so package-manager fallbacks and VNC/SSH error handling never ran; it now returns the real exit status
 - `tigervnc-server` is not a package on Debian, Ubuntu, Arch, or Alpine, so the VNC server was never installed on Debian/Ubuntu
 - VNC login password is now written in `vncpasswd` format (`~/.vnc/passwd`); the plain-text `password.txt` is kept for the summary only
-- VNC service auto-starts on apt and dnf/yum systems via the `vncserver.users` mapping for the install user
+- VNC service auto-starts on apt and dnf/yum systems via the `vncserver.users` mapping for the install user; on Shizuku-only setups it fails loudly with the root command to run
 - openSUSE fell through to the XFCE default and the `xfce4` package on zypper
 
 ## [4.0.0] - 2026-10-07 - 🚀 Advanced Edition
