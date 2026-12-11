@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Improved
+- Self-healing installs: package-manager steps retry with backoff, the package index and upgrade run before installing, and missing required tools (wget, git, sshd, vncserver, Xvnc, vncpasswd) are reinstalled up to three times
+- VNC works without root: when the system service cannot be configured (for example on Shizuku-only setups), the installer starts `vncserver :1` as the install user, retries three times, and verifies port 5901
+- VNC config goes to `~/.config/tigervnc` on tigervnc builds that use it (Debian 13) and to `~/.vnc` otherwise; the passwd file is written with mode 0600
+- The VNC session is configured to start the chosen desktop through `dbus-run-session` when available
+- The VNC step is set up after the desktop is installed, so the session has a desktop to start
 - Distro detection uses `ID_LIKE`, so derivatives (Linux Mint, Pop!_OS, Rocky/Alma/CentOS, Manjaro, EndeavourOS, Garuda) map to their parent family
 - openSUSE Leap and Tumbleweed (`ID=opensuse-*`) now get GNOME defaults and zypper desktop patterns
 - RHEL-family installs use `@workstation-product-environment` for GNOME, since the Fedora group ID does not exist there
@@ -14,8 +19,8 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - `execute_with_priv` always returned success, so package-manager fallbacks and VNC/SSH error handling never ran; it now returns the real exit status
 - `tigervnc-server` is not a package on Debian, Ubuntu, Arch, or Alpine, so the VNC server was never installed on Debian/Ubuntu
-- VNC login password is now written in `vncpasswd` format (`~/.vnc/passwd`); the plain-text `password.txt` is kept for the summary only
-- VNC service auto-starts on apt and dnf/yum systems via the `vncserver.users` mapping for the install user; on Shizuku-only setups it fails loudly with the root command to run
+- VNC login password is now written in `vncpasswd` format to the VNC config directory; the plain-text copy used for the install summary lives in the installer state directory
+- VNC service auto-starts on apt and dnf/yum systems via the `vncserver.users` mapping for the install user, and falls back to user mode if that unit does not listen on port 5901
 - openSUSE fell through to the XFCE default and the `xfce4` package on zypper
 
 ## [4.0.0] - 2026-10-07 - 🚀 Advanced Edition
