@@ -525,8 +525,10 @@ EOF
     esac
     if [ -n "$vnc_unit" ]; then
         execute_with_priv mkdir -p /etc/tigervnc 2>/dev/null || true
-        grep -q '^:1=' /etc/tigervnc/vncserver.users 2>/dev/null || \
-            echo ":1=$TARGET_USER" | execute_with_priv tee -a /etc/tigervnc/vncserver.users >/dev/null 2>&1
+        if ! grep -q '^:1=' /etc/tigervnc/vncserver.users 2>/dev/null; then
+            { cat /etc/tigervnc/vncserver.users 2>/dev/null; echo ":1=$TARGET_USER"; } > ~/.vnc/vncserver.users.new \
+                && execute_with_priv cp ~/.vnc/vncserver.users.new /etc/tigervnc/vncserver.users
+        fi
         execute_with_priv systemctl enable "$vnc_unit" 2>/dev/null || true
         execute_with_priv systemctl restart "$vnc_unit" 2>/dev/null || true
     else
