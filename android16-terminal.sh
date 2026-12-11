@@ -157,15 +157,11 @@ function execute_with_priv() {
         if echo "$cmd" | shizuku shell 2>/dev/null; then
             return 0
         fi
-        # Fallback to direct execution if Shizuku fails
-        eval "$cmd" 2>/dev/null || true
-        return 0
+        eval "$cmd" 2>/dev/null
     elif [ "$USE_SUDO" = "1" ]; then
-        sudo $cmd 2>/dev/null || eval "$cmd" 2>/dev/null || true
-        return 0
+        sudo $cmd 2>/dev/null || eval "$cmd" 2>/dev/null
     else
-        eval "$cmd" 2>/dev/null || true
-        return 0
+        eval "$cmd" 2>/dev/null
     fi
 }
 
@@ -361,11 +357,7 @@ function essential_packages() {
     case "$PKG_MANAGER" in
         apt) echo "wget curl openssh-server openssh-client tigervnc-standalone-server tigervnc-viewer vim git" ;;
         dnf|yum)
-            if [ "$DISTRO_ID" = "fedora" ]; then
-                echo "wget curl openssh-server openssh-clients tigervnc tigervnc-x11-server vim git"
-            else
-                echo "wget curl openssh-server openssh-clients tigervnc tigervnc-server vim git"
-            fi
+            echo "wget curl openssh-server openssh-clients tigervnc tigervnc-server vim git"
             ;;
         pacman) echo "wget curl openssh tigervnc vim git" ;;
         zypper) echo "wget curl openssh openssh-server tigervnc vim git" ;;
@@ -511,6 +503,12 @@ function setup_vnc() {
     [ -z "$vnc_pass" ] && vnc_pass="automated2026"
     echo "$vnc_pass" > ~/.vnc/password.txt 2>/dev/null || true
     chmod 600 ~/.vnc/password.txt 2>/dev/null || true
+    if command -v vncpasswd &>/dev/null; then
+        echo "$vnc_pass" | vncpasswd -f > ~/.vnc/passwd 2>/dev/null || warn "vncpasswd failed, VNC login will not work"
+        chmod 600 ~/.vnc/passwd 2>/dev/null || true
+    else
+        warn "vncpasswd not found, VNC login will not work"
+    fi
     
     # VNC config
     cat > ~/.vnc/config 2>/dev/null <<EOF
@@ -520,12 +518,19 @@ localhost=no
 alwaysShared
 EOF
     
-    # Enable VNC service (unit ships with tigervnc-standalone-server on Debian/Ubuntu)
-    if [ "$PKG_MANAGER" = "apt" ]; then
-        execute_with_priv systemctl enable tigervncserver@:1.service 2>/dev/null || true
-        execute_with_priv systemctl start tigervncserver@:1.service 2>/dev/null || true
+    local vnc_unit=""
+    case "$PKG_MANAGER" in
+        apt) vnc_unit="tigervncserver@:1.service" ;;
+        dnf|yum) vnc_unit="vncserver@:1.service" ;;
+    esac
+    if [ -n "$vnc_unit" ]; then
+        execute_with_priv mkdir -p /etc/tigervnc 2>/dev/null || true
+        grep -q '^:1=' /etc/tigervnc/vncserver.users 2>/dev/null || \
+            echo ":1=$TARGET_USER" | execute_with_priv tee -a /etc/tigervnc/vncserver.users >/dev/null 2>&1
+        execute_with_priv systemctl enable "$vnc_unit" 2>/dev/null || true
+        execute_with_priv systemctl restart "$vnc_unit" 2>/dev/null || true
     else
-        warn "Auto-start of the VNC service is only wired for apt; on $DISTRO_ID run: vncserver :1"
+        warn "Auto-start of the VNC service is not wired for $DISTRO_ID; run: vncserver :1"
     fi
     
     info "VNC configured - Password: $vnc_pass"
