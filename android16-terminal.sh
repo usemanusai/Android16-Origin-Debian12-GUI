@@ -16,6 +16,8 @@ LANG_CHOICE="${LANG_CHOICE:-cn}"
 TARGET_USER="${TARGET_USER:-$(whoami)}"
 AUTO_MODE="${AUTO_MODE:-1}"
 DISTRO_ID=""
+DISTRO_LIKE=""
+DISTRO_FAMILY=""
 PKG_MANAGER=""
 DESKTOP="${DESKTOP:-}"
 GPU_ACCEL="${GPU_ACCEL:-0}"
@@ -155,15 +157,11 @@ function execute_with_priv() {
         if echo "$cmd" | shizuku shell 2>/dev/null; then
             return 0
         fi
-        # Fallback to direct execution if Shizuku fails
-        eval "$cmd" 2>/dev/null || true
-        return 0
+        eval "$cmd" 2>/dev/null
     elif [ "$USE_SUDO" = "1" ]; then
-        sudo $cmd 2>/dev/null || eval "$cmd" 2>/dev/null || true
-        return 0
+        sudo env DEBIAN_FRONTEND=noninteractive $cmd 2>/dev/null || eval "$cmd" 2>/dev/null
     else
-        eval "$cmd" 2>/dev/null || true
-        return 0
+        eval "$cmd" 2>/dev/null
     fi
 }
 
@@ -173,8 +171,10 @@ function detect_distro() {
     if [ -f /etc/os-release ] && [ -r /etc/os-release ]; then
         source /etc/os-release 2>/dev/null || true
         DISTRO_ID="${ID:-unknown}"
+        DISTRO_LIKE="${ID_LIKE:-}"
         if [ "$DISTRO_ID" != "unknown" ]; then
             DISTRO_ID=$(echo "$DISTRO_ID" | tr '[:upper:]' '[:lower:]')
+            DISTRO_LIKE=$(echo "$DISTRO_LIKE" | tr '[:upper:]' '[:lower:]')
             find_pkg_manager
             return 0
         fi
@@ -259,26 +259,34 @@ function find_pkg_manager() {
 }
 
 # === PACKAGE MANAGER FUNCTIONS (WITH RETRY & FALLBACK) ===
+function retry() {
+    local attempt=1
+    while [ "$attempt" -le 3 ]; do
+        "$@" && return 0
+        warn "Attempt $attempt/3 failed: $1"
+        attempt=$((attempt + 1))
+        sleep $((attempt * 5))
+    done
+    return 1
+}
+
 function pkg_update() {
     case "$PKG_MANAGER" in
-        apt)
-            execute_with_priv apt-get update -qq 2>/dev/null || execute_with_priv apt update 2>/dev/null || true
-            ;;
-        dnf)
-            execute_with_priv dnf check-update -q 2>/dev/null || true
-            ;;
-        yum)
-            execute_with_priv yum check-update -q 2>/dev/null || true
-            ;;
-        pacman)
-            execute_with_priv pacman -Sy 2>/dev/null || true
-            ;;
-        zypper)
-            execute_with_priv zypper refresh 2>/dev/null || true
-            ;;
-        apk)
-            execute_with_priv apk update 2>/dev/null || true
-            ;;
+        apt) retry execute_with_priv apt-get -o DPkg::Lock::Timeout=300 update -qq ;;
+        dnf|yum) retry execute_with_priv "$PKG_MANAGER" makecache -q ;;
+        pacman) retry execute_with_priv pacman -Sy --noconfirm ;;
+        zypper) retry execute_with_priv zypper --non-interactive refresh ;;
+        apk) retry execute_with_priv apk update ;;
+    esac
+}
+
+function pkg_upgrade() {
+    case "$PKG_MANAGER" in
+        apt) retry execute_with_priv apt-get -o DPkg::Lock::Timeout=300 -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade ;;
+        dnf|yum) retry execute_with_priv "$PKG_MANAGER" upgrade -y ;;
+        pacman) retry execute_with_priv pacman -Syu --noconfirm ;;
+        zypper) retry execute_with_priv zypper --non-interactive update ;;
+        apk) retry execute_with_priv apk upgrade ;;
     esac
 }
 
@@ -321,19 +329,49 @@ function pkg_install() {
     esac
 }
 
+# === MAP DISTRO FAMILY (ID + ID_LIKE) ===
+function map_distro_family() {
+    case " $DISTRO_ID $DISTRO_LIKE " in
+        *" debian "*|*" ubuntu "*) DISTRO_FAMILY="debian" ;;
+        *" fedora "*|*" rhel "*|*" centos "*) DISTRO_FAMILY="fedora" ;;
+        *" arch "*) DISTRO_FAMILY="arch" ;;
+        *" suse "*|*" opensuse "*|*" sles "*) DISTRO_FAMILY="suse" ;;
+        *" alpine "*) DISTRO_FAMILY="alpine" ;;
+        *) DISTRO_FAMILY="$DISTRO_ID" ;;
+    esac
+}
+
 # === SET DISTRO DEFAULTS ===
+function default_desktop_for_distro() {
+    case "$DISTRO_ID" in
+        ubuntu|pop) echo "gnome" ;;
+        linuxmint) echo "cinnamon" ;;
+        fedora) echo "kde" ;;
+        rhel|rocky|almalinux|centos|ol|opensuse*|sles) echo "gnome" ;;
+        *) echo "xfce" ;;
+    esac
+}
+
 function set_distro_defaults() {
+    map_distro_family
     if [ -z "$DESKTOP" ]; then
-        case "$DISTRO_ID" in
-            ubuntu) DESKTOP="gnome" ;;
-            fedora) DESKTOP="kde" ;;
-            arch|manjaro) DESKTOP="xfce" ;;
-            debian) DESKTOP="xfce" ;;
-            kali) DESKTOP="xfce" ;;
-            *) DESKTOP="xfce" ;;
-        esac
+        DESKTOP=$(default_desktop_for_distro)
     fi
-    info "Desktop: $DESKTOP (for $DISTRO_ID)"
+    info "Desktop: $DESKTOP (for $DISTRO_ID, family: $DISTRO_FAMILY)"
+}
+
+# === PACKAGE NAMES PER PACKAGE MANAGER ===
+function essential_packages() {
+    case "$PKG_MANAGER" in
+        apt) echo "wget curl openssh-server openssh-client tigervnc-standalone-server tigervnc-tools tigervnc-viewer vim git" ;;
+        dnf|yum)
+            echo "wget curl openssh-server openssh-clients tigervnc tigervnc-server vim git"
+            ;;
+        pacman) echo "wget curl openssh tigervnc vim git" ;;
+        zypper) echo "wget curl openssh openssh-server tigervnc vim git" ;;
+        apk) echo "wget curl openssh-server openssh-client tigervnc vim git" ;;
+        *) echo "wget curl vim git" ;;
+    esac
 }
 
 # === GET DESKTOP PACKAGE ===
@@ -354,7 +392,13 @@ function get_desktop_pkg() {
         esac
     elif [ "$mgr" = "dnf" ]; then
         case "$de" in
-            gnome) echo "@gnome-desktop-environment" ;;
+            gnome)
+                if [ "$DISTRO_ID" = "fedora" ]; then
+                    echo "@gnome-desktop-environment"
+                else
+                    echo "@workstation-product-environment"
+                fi
+                ;;
             kde|plasma) echo "@kde-desktop-environment" ;;
             xfce) echo "@xfce-desktop-environment" ;;
             mate) echo "@mate-desktop-environment" ;;
@@ -372,6 +416,13 @@ function get_desktop_pkg() {
             lxqt) echo "lxqt" ;;
             *) echo "xfce4" ;;
         esac
+    elif [ "$mgr" = "zypper" ]; then
+        case "$de" in
+            gnome) echo "patterns-gnome-gnome" ;;
+            kde|plasma) echo "patterns-kde-kde_plasma" ;;
+            xfce) echo "patterns-xfce-xfce" ;;
+            *) echo "patterns-xfce-xfce" ;;
+        esac
     else
         echo "xfce4"
     fi
@@ -383,7 +434,8 @@ function prepare_system() {
     
     banner "🚀 Preparing System"
     pkg_update || warn "Package update failed, continuing"
-    info "Package manager ready"
+    pkg_upgrade || warn "Package upgrade failed, continuing"
+    info "Package manager ready and up to date"
     step_done "prepare"
 }
 
@@ -392,9 +444,41 @@ function install_essentials() {
     is_step_done "essentials" && { warn "Essentials already installed"; return 0; }
     
     banner "⚙️ Installing Essential Tools"
-    pkg_install wget curl openssh-server openssh-client tigervnc-server tigervnc-viewer vim git 2>/dev/null || true
-    info "Essential tools installed (or already available)"
-    step_done "essentials"
+    pkg_install $(essential_packages) 2>/dev/null || true
+    if ensure_essentials; then
+        info "Essential tools installed"
+        step_done "essentials"
+    else
+        warn "Essential tools incomplete; re-run the installer to retry"
+    fi
+}
+
+# === SELF-HEALING: REQUIRED TOOLS ===
+function have_bin() {
+    command -v "$1" >/dev/null 2>&1 || [ -x "/usr/bin/$1" ] || [ -x "/usr/sbin/$1" ] || [ -x "/sbin/$1" ]
+}
+
+function missing_essentials() {
+    local bin
+    for bin in wget git sshd vncserver Xvnc vncpasswd; do
+        have_bin "$bin" || echo "$bin"
+    done
+}
+
+function ensure_essentials() {
+    local attempt=1 missing
+    while [ "$attempt" -le 3 ]; do
+        missing=$(missing_essentials | tr '\n' ' ')
+        [ -z "$missing" ] && return 0
+        warn "Missing: $missing(attempt $attempt/3), reinstalling"
+        pkg_update
+        pkg_install $(essential_packages)
+        attempt=$((attempt + 1))
+    done
+    missing=$(missing_essentials | tr '\n' ' ')
+    [ -z "$missing" ] && return 0
+    warn "Still missing after retries: $missing"
+    return 1
 }
 
 # === SETUP SSH ===
@@ -448,33 +532,143 @@ function install_desktop() {
 }
 
 # === SETUP VNC ===
-function setup_vnc() {
-    is_step_done "vnc" && { warn "VNC already configured"; return 0; }
-    
-    banner "🎨 Setting up VNC"
-    
-    mkdir -p ~/.vnc 2>/dev/null || true
-    
-    # Generate VNC password
-    local vnc_pass=$(openssl rand -base64 6 2>/dev/null | sed 's/[^a-zA-Z0-9]//g' | cut -c1-8)
-    [ -z "$vnc_pass" ] && vnc_pass="automated2026"
-    echo "$vnc_pass" > ~/.vnc/password.txt 2>/dev/null || true
-    chmod 600 ~/.vnc/password.txt 2>/dev/null || true
-    
-    # VNC config
-    cat > ~/.vnc/config 2>/dev/null <<EOF
+function vnc_port_open() {
+    (exec 3<>/dev/tcp/127.0.0.1/5901) 2>/dev/null
+}
+
+function wait_for_vnc() {
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        vnc_port_open && return 0
+        sleep 2
+    done
+    return 1
+}
+
+function vnc_desktop_command() {
+    case "$DESKTOP" in
+        xfce) echo "startxfce4" ;;
+        gnome) echo "gnome-session" ;;
+        kde|plasma) echo "startplasma-x11" ;;
+        cinnamon) echo "cinnamon-session" ;;
+        mate) echo "mate-session" ;;
+        lxqt) echo "startlxqt" ;;
+        lxde) echo "startlxde" ;;
+        *) echo "startxfce4" ;;
+    esac
+}
+
+function vnc_config_dir() {
+    if grep -qs 'config/tigervnc' /usr/share/perl5/TigerVNC/*.pm /usr/share/perl/*/TigerVNC/*.pm 2>/dev/null; then
+        echo "$HOME/.config/tigervnc"
+    else
+        echo "$HOME/.vnc"
+    fi
+}
+
+function write_vnc_config() {
+    local cmd vnc_dir
+    cmd=$(vnc_desktop_command)
+    vnc_dir=$(vnc_config_dir)
+    mkdir -p "$vnc_dir"
+    cat > "$vnc_dir/config" <<EOF
 session=$DESKTOP
 geometry=1920x1080
 localhost=no
 alwaysShared
 EOF
+    cat > "$vnc_dir/xstartup" <<EOF
+#!/bin/sh
+unset SESSION_MANAGER
+unset DBUS_SESSION_BUS_ADDRESS
+export XDG_SESSION_TYPE=x11
+command -v $cmd >/dev/null 2>&1 || exec xterm
+if command -v dbus-run-session >/dev/null 2>&1; then
+    exec dbus-run-session -- $cmd
+fi
+exec $cmd
+EOF
+    chmod +x "$vnc_dir/xstartup"
+}
+
+function map_vnc_user() {
+    local users_file=/etc/tigervnc/vncserver.users
+    grep -q '^:1=' "$users_file" 2>/dev/null && return 0
+    execute_with_priv mkdir -p /etc/tigervnc
+    { cat "$users_file" 2>/dev/null; echo ":1=$TARGET_USER"; } > "$STATE_DIR/vncserver.users.new" 2>/dev/null \
+        && execute_with_priv cp "$STATE_DIR/vncserver.users.new" "$users_file"
+    grep -q '^:1=' "$users_file" 2>/dev/null
+}
+
+function start_user_vnc() {
+    vncserver -kill :1 >/dev/null 2>&1
+    vncserver :1 -geometry 1920x1080 -localhost no >/dev/null 2>&1
+}
+
+function persist_user_vnc() {
+    local marker="# android16-terminal: vnc autostart"
+    grep -qF "$marker" ~/.profile 2>/dev/null && return 0
+    cat >> ~/.profile <<EOF
+$marker
+[ -e /tmp/.X11-unix/X1 ] || { vncserver -kill :1 >/dev/null 2>&1; vncserver :1 -geometry 1920x1080 -localhost no >/dev/null 2>&1; }
+EOF
+}
+
+function setup_vnc() {
+    is_step_done "vnc" && { warn "VNC already configured"; return 0; }
     
-    # Enable VNC service
-    execute_with_priv systemctl enable tigervncserver@:1.service 2>/dev/null || true
-    execute_with_priv systemctl start tigervncserver@:1.service 2>/dev/null || true
+    banner "🎨 Setting up VNC"
     
-    info "VNC configured - Password: $vnc_pass"
-    step_done "vnc"
+    local vnc_dir vnc_pass
+    vnc_dir=$(vnc_config_dir)
+    mkdir -p "$vnc_dir" 2>/dev/null || true
+    
+    vnc_pass=$(openssl rand -base64 6 2>/dev/null | sed 's/[^a-zA-Z0-9]//g' | cut -c1-8)
+    [ -z "$vnc_pass" ] && vnc_pass="automated2026"
+    echo "$vnc_pass" > "$STATE_DIR/vnc-password.txt" 2>/dev/null || true
+    chmod 600 "$STATE_DIR/vnc-password.txt" 2>/dev/null || true
+    if have_bin vncpasswd; then
+        umask 077
+        echo "$vnc_pass" | vncpasswd -f > "$vnc_dir/passwd" 2>/dev/null || warn "vncpasswd failed"
+        chmod 600 "$vnc_dir/passwd" 2>/dev/null || true
+        umask 022
+    else
+        warn "vncpasswd not found; VNC login will not work until tigervnc is installed"
+    fi
+    write_vnc_config
+    
+    local vnc_unit=""
+    case "$PKG_MANAGER" in
+        apt) vnc_unit="tigervncserver@:1.service" ;;
+        dnf|yum) vnc_unit="vncserver@:1.service" ;;
+    esac
+    
+    if [ -n "$vnc_unit" ] && map_vnc_user; then
+        execute_with_priv systemctl enable "$vnc_unit" 2>/dev/null || true
+        execute_with_priv systemctl restart "$vnc_unit" 2>/dev/null || true
+        if wait_for_vnc; then
+            info "VNC configured (system service) - Password: $vnc_pass"
+            step_done "vnc"
+            return 0
+        fi
+        warn "System VNC service is not listening; falling back to user mode"
+    fi
+    
+    local attempt=1
+    while [ "$attempt" -le 3 ]; do
+        start_user_vnc
+        if wait_for_vnc; then
+            persist_user_vnc
+            info "VNC configured (user mode, no root needed) - Password: $vnc_pass"
+            step_done "vnc"
+            return 0
+        fi
+        warn "VNC not listening on port 5901 (attempt $attempt/3), retrying"
+        attempt=$((attempt + 1))
+        sleep $((attempt * 3))
+    done
+    warn "VNC failed to start after 3 attempts; it will be retried on the next run"
+    return 1
 }
 
 # === INSTALL GPU DRIVERS (OPTIONAL) ===
@@ -553,8 +747,8 @@ function main() {
     
     # Core services
     setup_ssh
-    setup_vnc
     install_desktop
+    setup_vnc
     
     # Optional advanced features
     install_gpu
@@ -575,7 +769,7 @@ function main() {
     echo ""
     echo -e "${CYAN}VNC Access:${NC}"
     echo "  your-ip:1"
-    [ -f ~/.vnc/password.txt ] && echo "  Password: $(cat ~/.vnc/password.txt)"
+    [ -f "$STATE_DIR/vnc-password.txt" ] && echo "  Password: $(cat "$STATE_DIR/vnc-password.txt")"
     echo ""
     echo -e "${CYAN}State saved in:${NC}"
     echo "  $STATE_FILE"
