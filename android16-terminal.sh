@@ -519,24 +519,31 @@ alwaysShared
 EOF
     
     local vnc_unit=""
+    local users_file=/etc/tigervnc/vncserver.users
     case "$PKG_MANAGER" in
         apt) vnc_unit="tigervncserver@:1.service" ;;
         dnf|yum) vnc_unit="vncserver@:1.service" ;;
     esac
-    if [ -n "$vnc_unit" ]; then
-        execute_with_priv mkdir -p /etc/tigervnc 2>/dev/null || true
-        if ! grep -q '^:1=' /etc/tigervnc/vncserver.users 2>/dev/null; then
-            { cat /etc/tigervnc/vncserver.users 2>/dev/null; echo ":1=$TARGET_USER"; } > ~/.vnc/vncserver.users.new \
-                && execute_with_priv cp ~/.vnc/vncserver.users.new /etc/tigervnc/vncserver.users
-        fi
+    if [ -z "$vnc_unit" ]; then
+        warn "Auto-start of the VNC service is not wired for $DISTRO_ID; run: vncserver :1"
+        info "VNC configured - Password: $vnc_pass"
+        step_done "vnc"
+        return 0
+    fi
+    execute_with_priv mkdir -p /etc/tigervnc 2>/dev/null || true
+    if ! grep -q '^:1=' "$users_file" 2>/dev/null; then
+        { cat "$users_file" 2>/dev/null; echo ":1=$TARGET_USER"; } > "$HOME/.vnc/vncserver.users.new" 2>/dev/null \
+            && execute_with_priv cp "$HOME/.vnc/vncserver.users.new" "$users_file"
+    fi
+    if grep -q '^:1=' "$users_file" 2>/dev/null; then
         execute_with_priv systemctl enable "$vnc_unit" 2>/dev/null || true
         execute_with_priv systemctl restart "$vnc_unit" 2>/dev/null || true
+        info "VNC configured - Password: $vnc_pass"
+        step_done "vnc"
     else
-        warn "Auto-start of the VNC service is not wired for $DISTRO_ID; run: vncserver :1"
+        warn "Could not write $users_file. Run as root: echo ':1=$TARGET_USER' >> $users_file && systemctl enable --now $vnc_unit"
+        warn "VNC not marked complete; re-run the installer after fixing it"
     fi
-    
-    info "VNC configured - Password: $vnc_pass"
-    step_done "vnc"
 }
 
 # === INSTALL GPU DRIVERS (OPTIONAL) ===
