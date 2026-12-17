@@ -21,13 +21,30 @@ This is the **Advanced Edition** featuring:
 ### Supported Distributions
 
 - ✅ **Debian** (12 bookworm, 13 trixie, 14+ forky)
-- ✅ **Ubuntu** (20.04 LTS, 22.04 LTS, 24.04 LTS+)
+- ✅ **Ubuntu** (20.04 LTS, 22.04 LTS, 24.04 LTS+) and derivatives such as **Linux Mint** and **Pop!_OS**
 - ✅ **Kali Linux** (rolling, latest)
 - ✅ **Fedora** (38+, Silverblue, Kinoite)
-- ✅ **Arch Linux** (Arch, Manjaro, EndeavorOS)
+- ✅ **RHEL family** (Rocky Linux, AlmaLinux, CentOS Stream, RHEL)
+- ✅ **Arch Linux** (Arch, Manjaro, EndeavourOS, Garuda)
 - ✅ **openSUSE** (Leap, Tumbleweed)
 - ✅ **Alpine Linux** (minimal, edge)
 - ✅ **Android 16/17 Terminal** (all above distros on Android)
+
+Derivatives are matched through `ID` and `ID_LIKE` in `/etc/os-release`, so unlisted distros based on Debian, Ubuntu, Fedora/RHEL, Arch, openSUSE or Alpine use the matching package names and defaults.
+
+### VNC Setup
+
+The installer sets up VNC on display `:1` (port 5901) without manual steps:
+
+- On apt and dnf/yum systems it maps display `:1` to the install user in `/etc/tigervnc/vncserver.users` and enables the system VNC service. This needs root or sudo.
+- If the system service does not listen on port 5901, or no privilege is available (for example on Shizuku-only setups), it starts `vncserver :1` as the install user. This needs no root, is retried three times, and is restarted from `~/.profile` when the terminal opens.
+- On pacman, zypper and apk systems the user-mode server is used.
+
+Connect with a VNC client to `your-ip:1` and the password printed at the end of the install.
+
+### Android Versions
+
+The installer runs inside the Linux Terminal guest and detects the guest distribution, not the Android build, because the guest cannot read the Android version. Any Android build whose Linux Terminal runs a supported distribution is covered. Android 16 ships Debian 12 and Android 17 ships Debian 13 (see [update_debian13.sh](update_debian13.sh) for the in-place upgrade caveat).
 
 ## 🚀 Quick Start (30 Seconds)
 
@@ -92,7 +109,11 @@ AUTO_MODE=1 GPU_ACCEL=1 AUDIO_FORWARD=1 CONTAINER_ENGINE=docker FLATPAK_SUPPORT=
 | **Ubuntu** | GNOME | Wayland (preferred) | Optimized for latest Ubuntu |
 | **Fedora** | KDE Plasma | Wayland (default) | Cutting-edge desktop |
 | **Debian** | XFCE | X11 | Lightweight & stable |
+| **Linux Mint** | Cinnamon | X11 | Ubuntu-based |
+| **Pop!_OS** | GNOME | Wayland | Ubuntu-based |
+| **RHEL family** (Rocky, Alma, CentOS, RHEL) | GNOME | Wayland | `@workstation-product-environment` |
 | **Arch** | XFCE | X11 | Minimal footprint |
+| **Manjaro / EndeavourOS** | XFCE | X11 | Arch-based |
 | **Kali** | XFCE | X11 | Security-focused |
 | **openSUSE** | GNOME | Wayland | openSUSE default |
 | **Alpine** | XFCE | X11 | Minimal container |
